@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>CalendarioSO – Sistemas Operativos II</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: Arial, sans-serif; background: #f0f2f5; }
+
+    header {
+      background: #1a73e8; color: white; padding: 16px 24px;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    header h1 { font-size: 1.3rem; }
+    header span { font-size: 0.8rem; background: #ffffff33; padding: 4px 10px; border-radius: 20px; }
+
+    .container { max-width: 900px; margin: 24px auto; padding: 0 16px; }
+
+    .nav { display: flex; align-items: center; justify-content: center; gap: 20px; margin-bottom: 20px; }
+    .nav button { background: white; border: 1px solid #ddd; border-radius: 8px; padding: 8px 16px; cursor: pointer; font-size: 1rem; }
+    .nav button:hover { background: #e8f0fe; }
+    .nav h2 { font-size: 1.3rem; min-width: 200px; text-align: center; color: #333; }
+
+    .grid-header { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-bottom: 4px; }
+    .grid-header div { text-align: center; font-size: 0.75rem; font-weight: bold; color: #888; padding: 8px 0; }
+
+    .grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+    .dia {
+      background: white; border-radius: 8px; min-height: 80px;
+      padding: 8px; cursor: pointer; border: 2px solid transparent;
+      transition: border 0.2s;
+    }
+    .dia:hover { border-color: #1a73e8; }
+    .dia.vacio { background: #f8f8f8; cursor: default; }
+    .dia.vacio:hover { border-color: transparent; }
+    .dia.hoy { background: #e8f0fe; }
+    .dia .num { font-size: 0.85rem; font-weight: bold; color: #555; margin-bottom: 4px; }
+    .dia.hoy .num { color: #1a73e8; }
+
+    .evento {
+      font-size: 0.7rem; background: #1a73e8; color: white;
+      border-radius: 4px; padding: 2px 6px; margin-top: 2px;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .evento .del { cursor: pointer; font-weight: bold; margin-left: 4px; opacity: 0.8; }
+    .evento .del:hover { opacity: 1; }
+
+    /* Modal */
+    .overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 10; align-items: center; justify-content: center; }
+    .overlay.show { display: flex; }
+    .modal { background: white; border-radius: 12px; padding: 24px; width: 90%; max-width: 400px; }
+    .modal h3 { margin-bottom: 16px; color: #333; }
+    .modal input {
+      width: 100%; border: 1px solid #ddd; border-radius: 8px;
+      padding: 10px 12px; font-size: 1rem; margin-bottom: 12px;
+    }
+    .modal input:focus { outline: none; border-color: #1a73e8; }
+    .modal-btns { display: flex; gap: 8px; justify-content: flex-end; }
+    .btn-cancel { background: none; border: 1px solid #ddd; border-radius: 8px; padding: 8px 16px; cursor: pointer; }
+    .btn-save { background: #1a73e8; color: white; border: none; border-radius: 8px; padding: 8px 16px; cursor: pointer; font-size: 1rem; }
+    .btn-save:hover { background: #1557b0; }
+
+    .estado { text-align: center; padding: 8px; font-size: 0.8rem; color: #888; margin-bottom: 8px; }
+
+    /* Capas badge */
+    .capas { display: flex; gap: 8px; justify-content: center; margin-bottom: 16px; }
+    .capa { padding: 4px 14px; border-radius: 20px; font-size: 0.75rem; font-weight: bold; }
+    .capa1 { background: #e8f0fe; color: #1a73e8; }
+    .capa2 { background: #e6f4ea; color: #1e8e3e; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>📅 CalendarioSO</h1>
+  <span>Sistemas Operativos II</span>
+</header>
+
+<div class="container">
+  <div class="capas">
+    <div class="capa capa1">Capa 1: HTML + JS (Navegador)</div>
+    <div style="align-self:center; color:#aaa;">⟷</div>
+    <div class="capa capa2">Capa 2: Firebase Firestore (Nube)</div>
+  </div>
+
+  <div class="estado" id="estado">Conectando con Firebase...</div>
+
+  <div class="nav">
+    <button onclick="cambiarMes(-1)">‹</button>
+    <h2 id="titulo-mes"></h2>
+    <button onclick="cambiarMes(1)">›</button>
+  </div>
+
+  <div class="grid-header">
+    <div>Dom</div><div>Lun</div><div>Mar</div>
+    <div>Mié</div><div>Jue</div><div>Vie</div><div>Sáb</div>
+  </div>
+  <div class="grid" id="grid"></div>
+</div>
+
+<!-- Modal -->
+<div class="overlay" id="overlay">
+  <div class="modal">
+    <h3>Nuevo evento</h3>
+    <input type="text" id="input-titulo" placeholder="Título del evento"/>
+    <div class="modal-btns">
+      <button class="btn-cancel" onclick="cerrarModal()">Cancelar</button>
+      <button class="btn-save" onclick="guardarEvento()">Guardar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Firebase SDK -->
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+  import { getFirestore, collection, addDoc, getDocs, deleteDoc, doc, query, where }
+    from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyBFlY1v4gGrBDUeVerzinxttg-q1VII4_o",
+    authDomain: "calendarioso.firebaseapp.com",
+    projectId: "calendarioso",
+    storageBucket: "calendarioso.firebasestorage.app",
+    messagingSenderId: "316094846900",
+    appId: "1:316094846900:web:f50213018f69e0aa41c4e1"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db = getFirestore(app);
+
+  const MESES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio',
+                 'Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+
+  let hoy = new Date();
+  let anio = hoy.getFullYear();
+  let mes = hoy.getMonth();
+  let fechaSeleccionada = '';
+  let eventos = [];
+
+  async function cargarEventos() {
+    document.getElementById('estado').textContent = 'Cargando eventos desde Firebase...';
+    const snap = await getDocs(collection(db, 'eventos'));
+    eventos = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    document.getElementById('estado').textContent = `✓ Conectado a Firebase · ${eventos.length} evento(s)`;
+    renderCalendario();
+  }
+
+  function renderCalendario() {
+    document.getElementById('titulo-mes').textContent = `${MESES[mes]} ${anio}`;
+    const grid = document.getElementById('grid');
+    grid.innerHTML = '';
+
+    const primerDia = new Date(anio, mes, 1).getDay();
+    const diasEnMes = new Date(anio, mes + 1, 0).getDate();
+
+    for (let i = 0; i < primerDia; i++) {
+      const div = document.createElement('div');
+      div.className = 'dia vacio';
+      grid.appendChild(div);
+    }
+
+    for (let d = 1; d <= diasEnMes; d++) {
+      const fecha = `${anio}-${String(mes+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+      const esHoy = d === hoy.getDate() && mes === hoy.getMonth() && anio === hoy.getFullYear();
+
+      const div = document.createElement('div');
+      div.className = 'dia' + (esHoy ? ' hoy' : '');
+      div.onclick = () => abrirModal(fecha);
+
+      const num = document.createElement('div');
+      num.className = 'num';
+      num.textContent = d;
+      div.appendChild(num);
+
+      eventos.filter(e => e.fecha === fecha).forEach(e => {
+        const chip = document.createElement('div');
+        chip.className = 'evento';
+        chip.innerHTML = `<span>${e.titulo}</span><span class="del" onclick="eliminar('${e.id}', event)">×</span>`;
+        div.appendChild(chip);
+      });
+
+      grid.appendChild(div);
+    }
+  }
+
+  window.cambiarMes = (dir) => {
+    mes += dir;
+    if (mes < 0) { mes = 11; anio--; }
+    if (mes > 11) { mes = 0; anio++; }
+    renderCalendario();
+  };
+
+  window.abrirModal = (fecha) => {
+    fechaSeleccionada = fecha;
+    document.getElementById('input-titulo').value = '';
+    document.getElementById('overlay').classList.add('show');
+    document.getElementById('input-titulo').focus();
+  };
+
+  window.cerrarModal = () => {
+    document.getElementById('overlay').classList.remove('show');
+  };
+
+  window.guardarEvento = async () => {
+    const titulo = document.getElementById('input-titulo').value.trim();
+    if (!titulo) return alert('Escribe un título');
+    await addDoc(collection(db, 'eventos'), { titulo, fecha: fechaSeleccionada });
+    cerrarModal();
+    cargarEventos();
+  };
+
+  window.eliminar = async (id, e) => {
+    e.stopPropagation();
+    if (!confirm('¿Eliminar este evento?')) return;
+    await deleteDoc(doc(db, 'eventos', id));
+    cargarEventos();
+  };
+
+  cargarEventos();
+</script>
+</body>
+</html>
